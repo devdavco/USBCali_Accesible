@@ -50,6 +50,9 @@ const COLORES = {
 
 const el = function (id) { return document.getElementById(id); };
 
+// Celular: mismo ancho que la media query de css/estilos.css.
+const MOVIL = window.matchMedia('(max-width: 900px)');
+
 /* ------------------------------------------------------------------ */
 /* Mapa (OpenFreeMap + MapLibre GL JS)                                 */
 /* ------------------------------------------------------------------ */
@@ -206,6 +209,20 @@ mapa.on('load', function () {
     paint: { 'line-color': COLORES.ruta, 'line-width': 7 }
   });
 
+  // Flechas blancas sobre la ruta que avanzan del origen al destino.
+  mapa.addImage('flecha', imagenFlecha(), { pixelRatio: 2 });
+  mapa.addSource('flechas', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+  mapa.addLayer({
+    id: 'flechas', type: 'symbol', source: 'flechas',
+    layout: {
+      'icon-image': 'flecha',
+      'icon-rotate': ['get', 'angulo'],
+      'icon-rotation-alignment': 'viewport',
+      'icon-allow-overlap': true,
+      'icon-ignore-placement': true
+    }
+  });
+
   // Puntos: el color depende del estado que les asigna la animación.
   mapa.addSource('puntos', {
     type: 'geojson',
@@ -342,7 +359,8 @@ mapa.on('load', function () {
   // Plano de la universidad, con la calibración hecha en el editor (si existe).
   if (DATOS_CAMPUS.plano && typeof PLANO_IMAGEN !== 'undefined') {
     agregarPlano(mapa, DATOS_CAMPUS.plano, PLANO_IMAGEN, 'tramos');
-    mapa.addControl(controlFondo, 'top-left');
+    // Botones "Plano con mapa" / "Solo plano" ocultos: el mapa base queda siempre visible.
+    // mapa.addControl(controlFondo, 'top-left');
   }
 
   // No se puede salir del campus ni alejarse más allá de verlo completo.
@@ -351,7 +369,14 @@ mapa.on('load', function () {
   mapa.fitBounds(limitesDePuntos(), { padding: margenMapa(60), duration: 0 });
   mapaListo = true;
   mostrarExtremos();
+  aplicarVistaDelGrafo();
   mostrarSegunModo();
+});
+
+// Si cambia el ancho de la pantalla (por ejemplo, al girar el celular), se ajusta la vista.
+MOVIL.addEventListener('change', function () {
+  if (!MOVIL.matches) salirMapaCompleto();
+  aplicarVistaDelGrafo();
 });
 
 /** Filtro de la capa 'nombres': puntos con etiqueta, sin repetir origen y destino. */
@@ -403,9 +428,17 @@ function mostrarGrafoCompleto() {
 function aplicarVistaDelGrafo() {
   if (!mapaListo) return;
   const ruta = rutaSola || [];
-  CAPAS_DEL_GRAFO.forEach(function (id) { mapa.setLayoutProperty(id, 'visibility', rutaSola ? 'none' : 'visible'); });
-  mapa.setFilter('puntos', rutaSola ? ['in', ['get', 'id'], ['literal', ruta]] : null);
-  PUNTOS.forEach(function (p) { mapa.removeFeatureState({ source: 'puntos', id: p.id }, 'enRuta'); });
+  const movil = MOVIL.matches;
+  CAPAS_DEL_GRAFO.forEach(function (id) {
+    // En celular los tramos grises nunca se muestran.
+    const oculta = rutaSola || (movil && id === 'tramos');
+    mapa.setLayoutProperty(id, 'visibility', oculta ? 'none' : 'visible');
+  });
+  // Grafo completo en celular: solo los destinos (sin giros ni cruces).
+  const filtroCompleto = movil ? ['==', ['get', 'tipo'], 'destino'] : null;
+  mapa.setFilter('puntos', rutaSola ? ['in', ['get', 'id'], ['literal', ruta]] : filtroCompleto);
+  // setFeatureState y no removeFeatureState: este falla si el punto aún no tiene estado.
+  PUNTOS.forEach(function (p) { mapa.setFeatureState({ source: 'puntos', id: p.id }, { enRuta: '' }); });
   ruta.forEach(function (id, n) {
     const extremo = n === 0 || n === ruta.length - 1;
     mapa.setFeatureState({ source: 'puntos', id: id }, { enRuta: extremo ? 'extremo' : 'intermedio' });
@@ -481,11 +514,15 @@ function calcular() {
   extremos = [origen, destino];
   mostrarExtremos();
 
+
   // El mismo algoritmo en los dos modos: solo cambia cómo se muestra el resultado.
   animacion.resultado = dijkstra(GRAFO, origen, destino);
 
   if (modoCalculo === 'directa') {
     animacion.indice = animacion.resultado.pasos.length - 1;
+    // En celular, si hay ruta, el panel se oculta y el mapa queda a pantalla completa.
+    // Va antes de mostrar la ruta para que el encuadre use el tamaño final del mapa.
+    if (MOVIL.matches && animacion.resultado.ruta.length) entrarMapaCompleto();
     mostrarSegunModo();
     return;
   }
@@ -494,6 +531,109 @@ function calcular() {
   mostrarPaso(0);
   reproducir();
 }
+
+/* ------------------------------------------------------------------ */
+/* Celular: mapa a pantalla completa tras calcular                     */
+/* ------------------------------------------------------------------ */
+
+function entrarMapaCompleto() {
+  document.body.classList.add('mapa-completo');
+  el('cambiar-recorrido').hidden = false;
+  window.scrollTo(0, 0);
+  mapa.resize();
+}
+
+/** Vuelve a mostrar el panel para elegir otro recorrido (la ruta sigue en el mapa). */
+function salirMapaCompleto() {
+  document.body.classList.remove('mapa-completo');
+  el('cambiar-recorrido').hidden = true;
+  mapa.resize();
+  // El mapa se achicó: se vuelve a encuadrar la ruta, si hay una.
+  if (rutaSola) encuadrarRuta(rutaSola.map(function (id) { const p = PUNTO_POR_ID.get(id); return [p.lng, p.lat]; }), 0);
+}
+
+/** Acerca el mapa a la ruta. Con el mapa completo deja libre la parte de abajo, donde va el botón. */
+function encuadrarRuta(coordenadas, duracion) {
+  const m = margenMapa(80);
+  const abajo = document.body.classList.contains('mapa-completo') ? m + 90 : m;
+  mapa.fitBounds(limitesDe(coordenadas), { padding: { top: m, right: m, bottom: abajo, left: m }, maxZoom: 19, duration: duracion });
+}
+
+/* ------------------------------------------------------------------ */
+/* Flechas animadas sobre la ruta                                      */
+/* ------------------------------------------------------------------ */
+
+/*
+ * Las flechas se calculan en píxeles de pantalla (así se ven igual con
+ * cualquier zoom) y en cada cuadro se corren un poco hacia el destino.
+ */
+const FLECHA_SEPARACION = 40; // píxeles entre una flecha y la siguiente
+const FLECHA_VELOCIDAD = 30;  // píxeles por segundo
+const FLECHA_MARGEN = 14;     // sin flechas encima de los puntos de origen y destino
+// Si el usuario pidió reducir el movimiento en su sistema, las flechas quedan quietas.
+const SIN_MOVIMIENTO = window.matchMedia('(prefers-reduced-motion: reduce)');
+
+let rutaFlechas = null;  // coordenadas de la ruta con flechas (null: sin ruta)
+let cuadroFlechas = null;
+
+/** Dibuja una flecha blanca (›) que apunta a la derecha; el mapa la gira según el tramo. */
+function imagenFlecha() {
+  const lado = 40;
+  const lienzo = document.createElement('canvas');
+  lienzo.width = lienzo.height = lado;
+  const c = lienzo.getContext('2d');
+  c.strokeStyle = '#ffffff';
+  c.lineWidth = 5;
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  c.beginPath();
+  c.moveTo(15, 10);
+  c.lineTo(26, 20);
+  c.lineTo(15, 30);
+  c.stroke();
+  return c.getImageData(0, 0, lado, lado);
+}
+
+function dibujarFlechas(tiempo) {
+  const flechas = [];
+  if (rutaFlechas) {
+    const pts = rutaFlechas.map(function (c) { return mapa.project(c); });
+    let total = 0;
+    for (let i = 0; i < pts.length - 1; i++) total += Math.hypot(pts[i + 1].x - pts[i].x, pts[i + 1].y - pts[i].y);
+
+    const fase = SIN_MOVIMIENTO.matches ? 0 : (tiempo / 1000 * FLECHA_VELOCIDAD) % FLECHA_SEPARACION;
+    let d = FLECHA_MARGEN + fase; // distancia desde el origen de la próxima flecha
+    let recorrido = 0;            // distancia hasta el inicio del tramo actual
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const dx = pts[i + 1].x - a.x;
+      const dy = pts[i + 1].y - a.y;
+      const largo = Math.hypot(dx, dy);
+      const angulo = Math.atan2(dy, dx) * 180 / Math.PI;
+      while (largo && d <= recorrido + largo && d <= total - FLECHA_MARGEN) {
+        const t = (d - recorrido) / largo;
+        const lugar = mapa.unproject([a.x + dx * t, a.y + dy * t]);
+        flechas.push({ type: 'Feature', properties: { angulo: angulo }, geometry: { type: 'Point', coordinates: [lugar.lng, lugar.lat] } });
+        d += FLECHA_SEPARACION;
+      }
+      recorrido += largo;
+    }
+  }
+  mapa.getSource('flechas').setData({ type: 'FeatureCollection', features: flechas });
+  cuadroFlechas = rutaFlechas && !SIN_MOVIMIENTO.matches ? requestAnimationFrame(dibujarFlechas) : null;
+}
+
+/** Pone flechas sobre la ruta (lista de [lng, lat]); con una lista vacía las quita. */
+function mostrarFlechas(coordenadas) {
+  rutaFlechas = coordenadas.length ? coordenadas : null;
+  cancelAnimationFrame(cuadroFlechas);
+  dibujarFlechas(performance.now());
+}
+
+// Con las flechas quietas, se recalculan al mover o hacer zoom en el mapa.
+mapa.on('move', function () {
+  if (rutaFlechas && SIN_MOVIMIENTO.matches) dibujarFlechas(0);
+});
 
 /* ------------------------------------------------------------------ */
 /* Modo de cálculo: "Ruta directa" o "Ver paso a paso"                 */
@@ -667,9 +807,8 @@ function mostrarResultado(resultado, sinRuta) {
       features: coordenadas.length ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coordenadas } }] : []
     });
     // Al terminar, el mapa se acerca para encuadrar la ruta encontrada.
-    if (coordenadas.length) {
-      mapa.fitBounds(limitesDe(coordenadas), { padding: margenMapa(80), maxZoom: 19, duration: 900 });
-    }
+    mostrarFlechas(coordenadas);
+    if (coordenadas.length) encuadrarRuta(coordenadas, 900);
   }
 
   // La sección "Ruta encontrada" queda oculta: la ruta solo se ve en el mapa.
@@ -706,6 +845,5 @@ el('pausar').addEventListener('click', pausar);
 el('paso').addEventListener('click', function () { pausar(); avanzar(); });
 el('reiniciar').addEventListener('click', reiniciar);
 el('mostrar-grafo').addEventListener('click', mostrarGrafoCompleto);
-// Al cambiar origen o destino se ve el grafo completo hasta volver a calcular.
-el('origen').addEventListener('change', mostrarGrafoCompleto);
-el('destino').addEventListener('change', mostrarGrafoCompleto);
+el('cambiar-recorrido').addEventListener('click', salirMapaCompleto);
+// Al cambiar origen o destino el mapa sigue mostrando la ruta anterior hasta volver a calcular.
