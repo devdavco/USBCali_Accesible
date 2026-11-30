@@ -672,17 +672,15 @@ function mostrarResultado(resultado, sinRuta) {
     }
   }
 
+  // La sección "Ruta encontrada" queda oculta: la ruta solo se ve en el mapa.
+  caja.hidden = true;
   if (sinRuta) {
-    caja.hidden = false;
-    el('distancia').textContent = 'No existe una ruta accesible entre los puntos elegidos.';
+    el('aviso').textContent = 'No existe una ruta accesible entre los puntos elegidos.';
+    el('aviso').hidden = false;
     return;
   }
-  if (!resultado) {
-    caja.hidden = true;
-    return;
-  }
+  if (!resultado) return;
 
-  caja.hidden = false;
   el('distancia').innerHTML =
     'Distancia total: <strong>' + formatearCosto(resultado.metrosTotal) + '</strong><br>' +
     'Costo total: <strong>' + formatearCosto(resultado.costoTotal) + '</strong>' +
