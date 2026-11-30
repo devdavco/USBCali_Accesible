@@ -262,6 +262,9 @@ td.cambio { animation: destello 1s ease-out; }
 /* ---------- Ventanas emergentes del mapa ---------- */
 .maplibregl-popup-content { font: 0.85rem system-ui, sans-serif; padding: 6px 10px; }
 
+/* Título corto: solo en celular */
+.demo .titulo-movil { display: none; }
+
 /* ---------- Celular y pantallas angostas ---------- */
 @media (max-width: 900px) {
   :root { --alto-encabezado: auto; }
@@ -271,6 +274,30 @@ td.cambio { animation: destello 1s ease-out; }
   .contenido { display: block; height: auto; }
   .zona-mapa { height: 55vh; }
   .panel { overflow: visible; padding: 16px; border-left: none; }
+
+  /* Demo en celular: encabezado delgado y sin leyenda, para dar espacio al mapa */
+  .demo .encabezado { padding: 8px 16px; }
+  .demo .encabezado p { display: none; }
+  .demo .titulo-escritorio { display: none; }
+  .demo .titulo-movil { display: inline; }
+  .demo .leyenda { display: none; }
+
+  /* Tras calcular: el panel se oculta y el mapa ocupa toda la pantalla */
+  .demo.mapa-completo { height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  .demo.mapa-completo .contenido { flex: 1; min-height: 0; }
+  .demo.mapa-completo .zona-mapa { height: 100%; }
+  .demo.mapa-completo .panel { display: none; }
+}
+
+/* Botón "Cambiar recorrido" sobre el mapa */
+.demo .boton-flotante {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 40px; /* deja libre el crédito del mapa */
+  width: auto;
+  z-index: 5;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.25);
 }
 @media (max-width: 420px) {
   .controles { grid-template-columns: repeat(2, 1fr); }

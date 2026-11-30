@@ -10,7 +10,7 @@
   </head>
   <body class="demo">
     <header class="encabezado">
-      <h1>Rutas accesibles en silla de ruedas</h1>
+      <h1><span class="titulo-escritorio">Rutas accesibles en silla de ruedas</span><span class="titulo-movil">Ruta Accesible</span></h1>
       <p>Campus Universidad de San Buenaventura Cali · Demostración del algoritmo de Dijkstra</p>
       <!--<a class="enlace-encabezado" href="editor.html">Editor del grafo →</a>-->
     </header>
@@ -18,6 +18,8 @@
     <main class="contenido">
       <section class="zona-mapa">
         <div id="mapa" aria-label="Mapa del campus"></div>
+        <!-- Solo en celular, con el mapa a pantalla completa tras calcular -->
+        <button id="cambiar-recorrido" class="boton principal boton-flotante" hidden>Cambiar recorrido</button>
         <ul class="leyenda">
           <li><span class="punto destino"></span>Destino</li>
           <li><span class="punto cruce"></span>Giro o cruce</li>
